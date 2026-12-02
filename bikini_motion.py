@@ -22,7 +22,7 @@ FONT_BIG = os.path.join(HERE, "fonts", "BlackHanSans-Regular.ttf")
 FONT_CUTE = os.path.join(HERE, "fonts", "Jua-Regular.ttf")
 
 FPS = 30
-DURATION = 7.0
+DURATION = 8.5
 FRAMES = int(FPS * DURATION)
 
 PINK = (255, 92, 168)
@@ -104,6 +104,48 @@ def make_sprite(text, font, top, bottom, stroke=PLUM, stroke_w=10, outer=WHITE, 
     gloss = Image.composite(gloss, Image.new("L", (w, h), 0), m_fill)
     out.paste(Image.new("RGBA", (w, h), (255, 255, 255, 255)), (0, 0), gloss)
     return out
+
+
+def make_warning_sticker(f_head, f_body):
+    """노란 경고 스티커: 줄무늬 테이프 + ⚠ 삼각형 + '주의: 실물과는 다름ㅋ'."""
+    head, body, kk = "주의:", " 실물과는 다름", "ㅋ"
+    tri = 96
+    w_text = f_head.getlength(head) + f_body.getlength(body) + f_body.getlength(kk)
+    pw, ph = int(tri + 28 + w_text + 90), 200
+    pad = 30
+    img = Image.new("RGBA", (pw + pad * 2, ph + pad * 2), (0, 0, 0, 0))
+    # 그림자
+    sh = Image.new("L", img.size, 0)
+    ImageDraw.Draw(sh).rounded_rectangle([pad, pad, pad + pw, pad + ph], 26, fill=150)
+    img.alpha_composite(Image.merge("RGBA", (*[Image.new("L", img.size, 20)] * 3, sh.filter(ImageFilter.GaussianBlur(10)))), (8, 12))
+    # 본체
+    card = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    d = ImageDraw.Draw(card)
+    d.rounded_rectangle([0, 0, pw - 1, ph - 1], 26, fill=(255, 214, 40, 255), outline=(25, 20, 20, 255), width=8)
+    # 위·아래 경고 테이프 줄무늬
+    stripes = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(stripes)
+    for x in range(-ph, pw + ph, 44):
+        sd.polygon([(x, 0), (x + 22, 0), (x + 22 - 26, 26), (x - 26, 26)], fill=(25, 20, 20, 255))
+        sd.polygon([(x, ph - 26), (x + 22, ph - 26), (x + 22 - 26, ph), (x - 26, ph)], fill=(25, 20, 20, 255))
+    m = Image.new("L", (pw, ph), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, pw - 1, ph - 1], 26, fill=255)
+    card.alpha_composite(Image.composite(stripes, Image.new("RGBA", (pw, ph)), m))
+    d.rounded_rectangle([0, 0, pw - 1, ph - 1], 26, outline=(25, 20, 20, 255), width=8)
+    # ⚠ 삼각형
+    tx, cy = 46, ph / 2
+    d.polygon([(tx + tri / 2, cy - tri * 0.48), (tx + tri, cy + tri * 0.42), (tx, cy + tri * 0.42)],
+              fill=(230, 30, 40, 255), outline=(25, 20, 20, 255), width=6)
+    d.rectangle([tx + tri / 2 - 6, cy - tri * 0.18, tx + tri / 2 + 6, cy + tri * 0.18], fill=WHITE + (255,))
+    d.ellipse([tx + tri / 2 - 7, cy + tri * 0.24, tx + tri / 2 + 7, cy + tri * 0.36], fill=WHITE + (255,))
+    # 글자
+    x = tx + tri + 28
+    for txt, font, col in [(head, f_head, (215, 20, 35)), (body, f_body, (25, 20, 20)), (kk, f_body, HOTPINK)]:
+        bb = font.getbbox(txt)
+        d.text((x, cy - (bb[1] + bb[3]) / 2), txt, font=font, fill=col + (255,))
+        x += font.getlength(txt)
+    img.alpha_composite(card, (pad, pad))
+    return img
 
 
 def place(frame, sprite, cx, cy, scale=1.0, angle=0.0, alpha=1.0):
@@ -194,6 +236,11 @@ def main(out_path):
     x3 = char_layout(t3, f_big, cx, gap=4)
     y_row3 = 690
 
+    # 경고 스티커
+    s_warn = make_warning_sticker(ImageFont.truetype(FONT_BIG, 92), ImageFont.truetype(FONT_CUTE, 84))
+    warn_cx, warn_cy = cx, H - 330
+    T_WARN = 4.9
+
     rng = random.Random(47)
     sparkles = [(rng.uniform(60, W - 60), rng.uniform(120, 860), rng.uniform(14, 30), rng.uniform(0, 6.28),
                  rng.uniform(2.5, 5.0)) for _ in range(26)]
@@ -233,6 +280,8 @@ def main(out_path):
         shake = 0.0
         if T_STAMP <= t < T_STAMP + 0.3:
             shake = 18 * (1 - prog(t, T_STAMP, 0.3)) * math.sin(t * 90)
+        if T_WARN <= t < T_WARN + 0.3:
+            shake = 14 * (1 - prog(t, T_WARN, 0.3)) * math.sin(t * 90)
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         idle = max(0.0, t - 4.0)
 
@@ -319,15 +368,25 @@ def main(out_path):
                 a = clamp(ht * 3) * clamp((hy - 120) / 300)
                 heart(d, hx + math.sin(ht * 3) * 30 * drift, hy, r, PINK + (int(220 * a),))
 
+        # "주의: 실물과는 다름ㅋ" 스티커가 철썩 붙음
+        if t >= T_WARN:
+            pw_ = prog(t, T_WARN, 0.32)
+            sc = 2.6 - 1.6 * ease_out_back(pw_, 2.4)
+            wt = t - T_WARN - 0.4
+            wig = 0.0 if wt < 0 else math.sin(wt * 9) * 3 * math.exp(-wt * 1.2) + math.sin(wt * 2.4) * 1.2
+            place(layer, s_warn, warn_cx, warn_cy, scale=sc * (1 + 0.02 * math.sin(max(0, wt) * 5)),
+                  angle=-5 + wig, alpha=clamp(pw_ * 4))
+
         frame.alpha_composite(layer, (int(shake), int(shake * 0.4)))
 
         # 시작 플래시 / 끝 페이드
-        if T_STAMP <= t < T_STAMP + 0.15:
-            fl = 1 - prog(t, T_STAMP, 0.15)
+        flash_t = T_STAMP if t < T_WARN else T_WARN
+        if flash_t <= t < flash_t + 0.15:
+            fl = 1 - prog(t, flash_t, 0.15)
             frame = Image.blend(frame, Image.new("RGBA", (W, H), (255, 255, 255, 255)), 0.45 * fl)
 
         proc.stdin.write(frame.convert("RGB").tobytes())
-        if i == int(5.5 * FPS) and os.environ.get("PREVIEW"):
+        if i == int(6.5 * FPS) and os.environ.get("PREVIEW"):
             frame.convert("RGB").save(os.environ["PREVIEW"])
 
     proc.stdin.close()
